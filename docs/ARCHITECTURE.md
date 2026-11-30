@@ -1,67 +1,60 @@
 # CuePilot Architecture
 
-## Runtime
+## Runtime and layers
 
-CuePilot is a Next.js TypeScript application on the Vercel Node runtime with per-request App Router rendering. Middleware generates a fresh CSP nonce per document request and propagates it to the response and rendered document. This is not a static export. The MVP has no server product-data API, audio endpoint, or database.
+CuePilot is a Next.js TypeScript application on the Vercel Node runtime with per-request rendering. Middleware creates a fresh CSP nonce for every document. It is not a static export. The MVP has no server product-data API, audio endpoint, or database.
 
-```text
-request -> Vercel middleware nonce -> per-request render
-browser -> application -> deterministic engine -> immutable fixtures
-                     \-> inspector/hash worker -> metadata repository
-CI -> lint -> types -> tests -> audit -> build -> exact-SHA review gate
-```
+Semantic React presentation calls application services for assignment, inspection, preflight, resolution, readiness, and export. The framework-free domain owns rules/results/readiness. Infrastructure supplies IndexedDB/in-memory repositories, workers, invented fixtures, and report adapters.
 
-## Layers and model
+## Inspector and hash stream
 
-Presentation uses semantic React components. Application services assign music, run checks, attest/resolve eligible findings, compute readiness, and export. The framework-free domain owns `Rule`, `MusicVersion`, `PreflightRun`, raw `CheckResult`, derived resolution state, and `ReadinessRollup`. Infrastructure provides IndexedDB/in-memory repositories, workers, fixture loading, and print/export.
+1. Reject files over 60 MB.
+2. Classify MP3/WAV/M4A/FLAC in a worker. The cumulative byte count of buffers actually returned to classification is capped at 64 KB. Repositioning consumes no budget, but every seek/read range is overflow-checked and validated within `File.size`.
+3. MP3: parse synchsafe ID3v2 sizes and footer flag; skip bounded repeated leading tags; require three consecutive valid compatible frames. Full streaming frame walk shares the 4 MB chunk pass with SHA-256 and recognizes validated trailing/appended ID3v1/ID3v2/APE tags. Exact duration is the sum of per-frame sample counts over sample rate.
+4. WAV: validated RIFF `fmt ` and `data`.
+5. FLAC: validated STREAMINFO.
+6. M4A: bounded ISO-BMFF box walk, including tail-`moov` search. Select enabled audio track, calculate from audio `mdhd` duration/timescale, and apply supported v0/v1 rate-1 `elst` empty-edit/trim policy with correct movie/media timescales. Unsupported edit semantics are unknown.
+7. Hash concurrently with lockfile-pinned `@noble/hashes` SHA-256, incremental 4 MB chunks, progress/cancellation. Web Crypto and known vectors are the oracle.
+8. If a complete MP3 walk fails, only a conservatively bounded estimate may be emitted. Bounds include all unwalked regions/tags/padding/rate uncertainty; it never becomes exact.
+9. A near-edge estimate may request one main-thread decode. It needs known `hiMs`, channels, and the actual `AudioContext.sampleRate`. Projected PCM is `ceil((hiMs/1000) * contextRate * channels * 4)`, capped at 128 MB.
+10. The 15-second timer starts immediately before decode and covers decode only. Decode concurrency is one. An abandoned non-cancellable decode holds the slot; no retry starts until it settles and late output is discarded/released.
 
-Rule sets are immutable and include content hash, source/effective date, schema version, and timezone. Demo sources are explicitly invented and not official.
+Exact rational duration converts with ceiling to integer ms. Estimated rational lower/upper bounds use floor/ceiling. Container/decoded exact evidence has error zero.
 
-## Inspector pipeline
+## Duration decision
 
-1. Reject above 60 MB.
-2. Worker classifies MP3/WAV/M4A/FLAC using at most 64 KB. For MP3 it reads the ID3v2 header, validates the synchsafe declared size against file bounds, skips the declared tag, and requires consecutive valid audio frames.
-3. Retain extension/MIME and magic separately; mismatch is rule evidence.
-4. Duration parsing is a separate bounded random-access phase:
-   - MP3 frames and Xing/VBRI; stable-CBR size/bitrate estimate with explicit payload/error accounting
-   - WAV RIFF `fmt `/`data`
-   - FLAC STREAMINFO
-   - M4A ISO-BMFF timing boxes, with a bounded tail search and box walk for tail `moov`
-5. Box walks cap bytes, boxes, nesting depth, seeks, and wall time; malformed sizes fail closed.
-6. Container output is exact when authoritative. CBR estimate records `estimated + estimateErrorMs`.
-7. Evaluate the estimate interval. Only a near-edge unknown proceeds to main-thread decode, and only when sample rate/channels permit projection, projected PCM is <=128 MB, and the remaining 15-second budget allows it. Unknown projection inputs mean no decode.
-8. Successful fallback is `decoded`; failure/timeout/cancel remains unknown.
-9. Hash in the worker with pinned `@noble/hashes`, 4 MB chunks, progress/cancellation.
-10. Release buffers promptly.
+PRODUCT.md's table is normative. Normalized interval crossing is `lo <= edge < hi`; unavailable is unknown.
 
-Worker parsing/hash cancellation is cooperative. `decodeAudioData` may be non-cancellable; abort detaches the consumer, ignores/releases late output, and reports cancellation of CuePilot's attempt, not the platform decode.
+## Resolutions and readiness
 
-Hash tests use Web Crypto as oracle plus published known vectors, empty/short input, exact 4 MB boundaries, multi-chunk, and large deterministic input. The dependency version is lockfile-pinned.
+Human-reviewable unknown plus valid attestation derives **resolved warn — staff-confirmed human review**, retaining raw evidence. Normal warnings resolve only under rule policy. Every resolution is fingerprint-bound.
 
-## Duration, resolution, and readiness
+Entry readiness order is normative:
 
-PRODUCT.md's duration table is normative. Interval-edge crossing is `d-e <= edge < d+e`; unavailable is unknown.
+1. missing/stale/mismatched -> incomplete
+2. fresh fail -> blocked
+3. fresh unknown or zero applicable -> incomplete
+4. fresh unresolved warn -> needs_attention
+5. remaining evidence-complete entry -> ready
 
-A human-reviewable raw unknown may receive a fingerprint-bound attestation and becomes the derived state **resolved warn — staff-confirmed human review**. Raw evidence is preserved; it never becomes pass. Other warnings resolve only under declared policy.
-
-Readiness evaluates current evidence before severity. No music/run, mismatch, expiration, other staleness, zero applicable, or un-attested unknown is incomplete even if an old run had a fail. Only fresh failures are blocked. Ready permits pass plus fingerprint-valid resolved warnings/attestations.
+Parent readiness is the worst child by `blocked > incomplete > needs_attention > ready`, accompanied by per-state counts.
 
 ## Fingerprint and temporal validity
 
-Canonical fingerprint includes SHA-256, byte length, inspector version, rule content hash, engine version, timezone, and every declared input. Resolutions bind to it.
+Construct a typed tuple of music SHA-256/bytes, inspector version, rule content hash, engine version, timezone, and declared inputs. Serialize with RFC 8785 JSON Canonicalization Scheme, prefix/include `fingerprintVersion`, then SHA-256. Runs/resolutions persist only version, digest, and `musicVersionId`; they never persist the source tuple. Tests cover key order, Unicode/number canonicalization, version changes, and known digest fixtures.
 
-Each time-dependent rule emits its next decision boundary. Run `validUntil` is the earliest boundary across evaluated rules; it is absent only if none emits a boundary. Staleness is recomputed against current instant/timezone, not just on page load.
+Time rules emit the next decision boundary. `validUntil` is their minimum; it is absent only when no evaluated time rule emits one.
 
-## Persistence and export
+## Persistence, export, and privacy
 
-IndexedDB stores only schema-allowlisted metadata/domain fields; never File, Blob, ArrayBuffer, samples, or object URLs. Stale/mismatched runs cannot export. Fresh non-ready export is watermarked `DRAFT — NOT READY`; ready export is normal.
+IndexedDB stores allowlisted domain/metadata fields, never raw audio-bearing objects. Stale/mismatched evidence cannot export. Fresh non-ready output is `DRAFT — NOT READY`.
 
-## CI and Claude gate
+Production privacy tests allow only enumerated same-origin navigation, immutable `/_next/static/**`, known-route App Router `_rsc`/RSC prefetch, and the worker script.
 
-Every PR runs deterministic install, lint, typecheck, unit/integration/privacy/e2e tests, production build, and `npm audit --audit-level=high`.
+## CI and review
 
-Claude reviews the exact PR head SHA. Approval is an exact-SHA commit status when available, otherwise an exact-SHA PR comment checked procedurally. Any push invalidates approval. To avoid an infinite self-invalidating loop, the approval is not committed into the reviewed branch; the durable review record is the PR status/comment. Repositories/accounts without enforceable required checks use the documented manual merge checklist.
+PR CI runs deterministic install, lint, typecheck, unit/integration/privacy/e2e tests, production build, and `npm audit --audit-level=high`. Claude approval targets the exact head as status or comment and is not committed. Accounts without enforceable required checks use a procedural checklist.
 
-## Delivery and deployment
+## Deployment and limitations
 
-Agents write through remote GitHub APIs; GitHub-hosted runners verify. Vercel imports the private repo, renders per request, and disables Toolbar/analytics. Expected limitations: invented fixtures do not establish real competition accuracy; production needs verified sources, change monitoring, and legal/licensing review.
+Vercel imports the private repo, renders per request, and disables Toolbar/analytics. Invented rules do not establish production accuracy; verified sources and legal/licensing review remain launch prerequisites.
