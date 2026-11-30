@@ -10,7 +10,7 @@ Allow only MP3/WAV/M4A/FLAC; reject over 60 MB. Classification's 64 KB cap count
 
 A full MP3 frame walk shares streaming chunks with pinned `@noble/hashes` SHA-256 and yields exact duration; unsafe bitrate sampling is forbidden. Any fallback estimate stays uncertain. Web Crypto is the hash-test oracle.
 
-Placeholder/sentinel duration fields never authorize pass: FLAC zero samples; WAV zero/sentinel/out-of-bounds data, RF64, or unsupported compression; and M4A zero/all-ones duration, zero timescale, ambiguous enabled tracks, or fragmentation are unavailable unless an explicit supported path proves duration. Chunk/box arithmetic is overflow-checked and bounded.
+Placeholder/sentinel or inconsistent fields never authorize pass. FLAC requires nonzero rate/total and agreement with the last frame. WAV requires internally consistent uncompressed blockAlign, byteRate, channel/rate/bits, alignment, and fully bounded data. M4A requires mdhd/stts agreement and supported edit semantics. Fragmentation, ambiguity, mismatch, or unsupported edits are unknown. Chunk/box arithmetic is overflow-checked; clamping is parsing safety only, never exact evidence.
 
 Decode projection uses upper duration bound, actual decode-context rate, channels, and four bytes/sample; cap 128 MB. Only one decode runs. An abandoned browser decode retains the slot until settled. The decode-only timer is 15 seconds.
 
@@ -27,8 +27,8 @@ Per-request nonce policy keeps `script-src` strict without unsafe-inline/eval, u
 ## Integrity
 
 - Exact validated container duration rounds up and has zero error; estimate bounds round outward.
-- Browser-decoded duration is estimated. Error includes supported codec maximum delay/padding and one context-rate sample. The decoded interval must fit inside the prior estimate and wholly clear edges, else unknown.
-- M4A uses validated enabled audio-track `mdhd` and only the documented edit-list subset. Unsupported edits decode only with a validated mdhd upper bound.
+- Browser-decoded duration is estimated. Error includes codec maximum delay/padding and one context-rate sample. Its interval must fit inside the prior estimate. It can only escalate to warn/fail and never yields pass in the MVP; truncated/abandoned decode is unknown.
+- M4A uses cross-checked mdhd/stts plus only the documented edit-list subset. Unsupported edit semantics are always unknown and never decoded.
 - Fingerprints are versioned SHA-256 digests of RFC 8785 canonical JSON. Runs/resolutions retain digest plus MusicVersion ID, not the raw tuple.
 - Human attestation yields fingerprint-bound resolved warn, never pass.
 - Missing/stale/mismatch is incomplete before severity. Fresh fail is blocked; fresh unknown/zero applicable incomplete; unresolved warn needs attention; remaining evidence-complete entry ready.
@@ -37,7 +37,7 @@ Per-request nonce policy keeps `script-src` strict without unsafe-inline/eval, u
 
 ## Fixture security acceptance
 
-CI includes the full acceptance matrix from PRODUCT.md and asserts every sentinel, malformed, ambiguous, fragmented, unsupported, or bound-violating fixture returns unknown/failure rather than pass. Valid exact fixtures compare to independently calculated durations; decode fixtures exercise error and prior-interval containment.
+CI includes PRODUCT.md's full matrix and asserts every sentinel, header mismatch, empty/unsupported edit, malformed, fragmented, ambiguous, truncated-decode, or bound violation returns unknown/failure rather than pass. Valid exact fixtures compare to independent duration facts. Decode fixtures exercise error, prior-interval containment, warn/fail escalation, and the invariant that decode cannot produce pass.
 
 ## Release gates
 
