@@ -68,3 +68,13 @@ Three medium false-pass paths remained:
 - Unsupported M4A edit semantics are always unknown and never decoded in the MVP.
 - Decoded fallback remains an estimate and can only escalate to warn/fail when its bounded interval stays inside prior evidence and clears the relevant edge. It cannot produce pass; independent complete-decode proof is deferred.
 - Fixtures now include every header mismatch, empty/unsupported edit, and truncated/abandoned decode case.
+
+## Eighth verdict: CHANGES
+
+Three medium false-pass gaps remained: M4A exactness did not prove sample counts, sample byte mapping, and edit ranges; decode could shrink a fail-possible upper bound; and “empty edit” conflated a media_time=-1 entry with a zero-entry elst box.
+
+## Eighth revision disposition
+
+- Exact M4A requires stts sample count equal to stsz, overflow-checked stsc plus stco/co64 ranges wholly inside File and mdat, and supported edit media ranges within mdhd duration. Fixtures cover count, truncation, offset, overflow, mdat, and edit-range mismatches.
+- Decode only raises the prior lower bound: [max(lo, decodedLo), hi]. It never shrinks hi or produces pass. A warn-like truncated decode with hi beyond fail stays fail-possible/unknown unless its lower bound proves fail.
+- Absent elst means no edit. A supported empty-edit entry has media_time=-1 and positive duration. A present zero-entry elst is unsupported and unknown. Fixtures distinguish all three.
