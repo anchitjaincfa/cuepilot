@@ -53,3 +53,18 @@ Two medium false-pass risks remained:
 - The fixture acceptance matrix covers all valid, sentinel, malformed, fragmented, ambiguous, and unsupported cases with independent exact expectations and unknown assertions.
 - Browser-decoded duration is an outward-rounded estimate whose error includes codec maximum delay/padding plus one context-rate sample. Its interval must fit within the prior estimate and wholly clear decision edges; otherwise unknown.
 - Unsupported M4A edit semantics may decode only when validated mdhd evidence supplies the projection upper bound; otherwise unknown.
+
+## Seventh verdict: CHANGES
+
+Three medium false-pass paths remained:
+
+1. Container header duration facts were not cross-checked against FLAC frames, WAV format invariants, or M4A sample tables; safe clamping could be mistaken for evidence.
+2. Unsupported M4A edit semantics could still invoke decode.
+3. Decoded fallback evidence could produce pass despite codec delay/padding or contradictory/truncated prior evidence.
+
+## Seventh revision disposition
+
+- FLAC exact duration requires nonzero sample rate/total and agreement with the validated last frame. WAV exact duration requires consistent nonzero channel/rate/bits, blockAlign, byteRate, aligned bounded data, and supported uncompressed format. M4A exact duration requires mdhd/stts agreement. Clamping is only parsing safety and never exact evidence.
+- Unsupported M4A edit semantics are always unknown and never decoded in the MVP.
+- Decoded fallback remains an estimate and can only escalate to warn/fail when its bounded interval stays inside prior evidence and clears the relevant edge. It cannot produce pass; independent complete-decode proof is deferred.
+- Fixtures now include every header mismatch, empty/unsupported edit, and truncated/abandoned decode case.
