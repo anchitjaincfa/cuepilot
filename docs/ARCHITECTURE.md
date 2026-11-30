@@ -1,77 +1,67 @@
 # CuePilot Architecture
 
-## Runtime shape
+## Runtime
 
-CuePilot is a Next.js TypeScript application deployed to the Vercel Node runtime with per-request rendering. Middleware creates a fresh CSP nonce for every document request, places it on the request/response security policy, and the rendered document applies it to required scripts/styles.
-
-This is not a static export. The MVP has no server-side product-data API, no audio endpoint, and no database. Product state and safe metadata remain in the browser.
+CuePilot is a Next.js TypeScript application on the Vercel Node runtime with per-request App Router rendering. Middleware generates a fresh CSP nonce per document request and propagates it to the response and rendered document. This is not a static export. The MVP has no server product-data API, audio endpoint, or database.
 
 ```text
-Vercel request -> middleware nonce -> per-request App Router render
-Browser UI -> application services -> deterministic preflight engine -> versioned fixtures
-                               \-> audio worker -> local metadata repository
-GitHub Actions -> lint -> types -> tests -> audit -> build -> reviewed-SHA gate
+request -> Vercel middleware nonce -> per-request render
+browser -> application -> deterministic engine -> immutable fixtures
+                     \-> inspector/hash worker -> metadata repository
+CI -> lint -> types -> tests -> audit -> build -> exact-SHA review gate
 ```
 
 ## Layers and model
 
-Presentation uses semantic React/App Router components. Application services assign music, run checks, record eligible resolutions, and calculate readiness. The framework-free domain contains `Studio`, `Season`, `Competition`, `RuleSet`, `Rule`, `Routine`, `Entry`, `MusicVersion`, `PreflightRun`, `CheckResult`, `Resolution`, and `ReadinessRollup`. Infrastructure provides IndexedDB/in-memory repositories, workers, fixture loading, and export/print.
+Presentation uses semantic React components. Application services assign music, run checks, attest/resolve eligible findings, compute readiness, and export. The framework-free domain owns `Rule`, `MusicVersion`, `PreflightRun`, raw `CheckResult`, derived resolution state, and `ReadinessRollup`. Infrastructure provides IndexedDB/in-memory repositories, workers, fixture loading, and print/export.
 
-Referenced rule sets are immutable and include content hash, source/effective date, schema version, and timezone context. Seeds are explicitly invented and are never presented as official rules.
+Rule sets are immutable and include content hash, source/effective date, schema version, and timezone. Demo sources are explicitly invented and not official.
 
 ## Inspector pipeline
 
-1. Main thread rejects files above 60 MB.
-2. A worker reads/classifies at most the first 64 KB. Allowlist: MP3, WAV, M4A, FLAC.
-3. It retains declared extension/MIME and detected magic separately; mismatch becomes evidence for rules.
-4. Format-specific parsers attempt duration:
-   - MP3 frame headers plus Xing/VBRI where present
-   - WAV RIFF `fmt ` and `data` chunks
-   - M4A ISO-BMFF `mvhd`/`mdhd`
+1. Reject above 60 MB.
+2. Worker classifies MP3/WAV/M4A/FLAC using at most 64 KB. For MP3 it reads the ID3v2 header, validates the synchsafe declared size against file bounds, skips the declared tag, and requires consecutive valid audio frames.
+3. Retain extension/MIME and magic separately; mismatch is rule evidence.
+4. Duration parsing is a separate bounded random-access phase:
+   - MP3 frames and Xing/VBRI; stable-CBR size/bitrate estimate with explicit payload/error accounting
+   - WAV RIFF `fmt `/`data`
    - FLAC STREAMINFO
-5. Reliable parser output is `durationSource: container`.
-6. If needed, preflight estimates decoded PCM. Fallback is allowed only below 128 MB projected PCM and a 15-second wall-clock budget.
-7. Successful fallback is `decoded`; bounded estimates record `estimated` and `estimateErrorMs`; otherwise source is `unavailable`.
-8. SHA-256 runs incrementally in the worker in 4 MB chunks with progress/cancellation.
-9. Buffers are released promptly.
+   - M4A ISO-BMFF timing boxes, with a bounded tail search and box walk for tail `moov`
+5. Box walks cap bytes, boxes, nesting depth, seeks, and wall time; malformed sizes fail closed.
+6. Container output is exact when authoritative. CBR estimate records `estimated + estimateErrorMs`.
+7. Evaluate the estimate interval. Only a near-edge unknown proceeds to main-thread decode, and only when sample rate/channels permit projection, projected PCM is <=128 MB, and the remaining 15-second budget allows it. Unknown projection inputs mean no decode.
+8. Successful fallback is `decoded`; failure/timeout/cancel remains unknown.
+9. Hash in the worker with pinned `@noble/hashes`, 4 MB chunks, progress/cancellation.
+10. Release buffers promptly.
 
-Cancellation is cooperative for worker parsing/hashing. Because `decodeAudioData` may not be cancellable, abort detaches its consumer, labels the attempt cancelled, ignores a late result, and releases it; UI copy never claims the underlying browser decode stopped.
+Worker parsing/hash cancellation is cooperative. `decodeAudioData` may be non-cancellable; abort detaches the consumer, ignores/releases late output, and reports cancellation of CuePilot's attempt, not the platform decode.
 
-SHA correctness is tested with empty, short, NIST-known, 4 MB boundary, multi-chunk, and large synthetic vectors against Web Crypto/known digests.
+Hash tests use Web Crypto as oracle plus published known vectors, empty/short input, exact 4 MB boundaries, multi-chunk, and large deterministic input. The dependency version is lockfile-pinned.
 
-## Duration and readiness
+## Duration, resolution, and readiness
 
-The exact duration table in PRODUCT.md is normative: `L = limit + tolerance`; equality at limit passes, equality at L warns, and above L fails. Estimated intervals crossing either boundary return unknown.
+PRODUCT.md's duration table is normative. Interval-edge crossing is `d-e <= edge < d+e`; unavailable is unknown.
 
-Rule result and readiness are separate. Readiness precedence is blocked, incomplete, needs_attention, ready. Unknown, stale, no run, no music, or zero applicable checks are incomplete. Ready requires fresh evidence, music, at least one applicable check, no failure/unknown, and no unresolved warning.
+A human-reviewable raw unknown may receive a fingerprint-bound attestation and becomes the derived state **resolved warn — staff-confirmed human review**. Raw evidence is preserved; it never becomes pass. Other warnings resolve only under declared policy.
 
-Eligible warning resolutions and human-review confirmations retain the original result and are fingerprint-bound. Any evidence change invalidates them.
+Readiness evaluates current evidence before severity. No music/run, mismatch, expiration, other staleness, zero applicable, or un-attested unknown is incomplete even if an old run had a fail. Only fresh failures are blocked. Ready permits pass plus fingerprint-valid resolved warnings/attestations.
 
 ## Fingerprint and temporal validity
 
-Canonical serialization feeds a fingerprint containing:
+Canonical fingerprint includes SHA-256, byte length, inspector version, rule content hash, engine version, timezone, and every declared input. Resolutions bind to it.
 
-- music SHA-256 and byte length
-- inspector version
-- rule content hash
-- engine version
-- competition timezone
-- every declared rule input
+Each time-dependent rule emits its next decision boundary. Run `validUntil` is the earliest boundary across evaluated rules; it is absent only if none emits a boundary. Staleness is recomputed against current instant/timezone, not just on page load.
 
-Runs store `evaluatedAt` and `validUntil`. Staleness is evaluated using the competition timezone and current instant, not only on page load.
+## Persistence and export
 
-## Persistence and exports
+IndexedDB stores only schema-allowlisted metadata/domain fields; never File, Blob, ArrayBuffer, samples, or object URLs. Stale/mismatched runs cannot export. Fresh non-ready export is watermarked `DRAFT — NOT READY`; ready export is normal.
 
-IndexedDB stores only allowlisted metadata/schema fields and domain records; never File, Blob, ArrayBuffer, audio samples, or object URLs. In-memory fallback supports private mode/tests. Reset removes all demo records.
+## CI and Claude gate
 
-Stale runs cannot export. Fresh non-ready runs export only a clearly watermarked `DRAFT — NOT READY` document including blockers/incompleteness. Ready runs export the readiness checklist.
+Every PR runs deterministic install, lint, typecheck, unit/integration/privacy/e2e tests, production build, and `npm audit --audit-level=high`.
 
-## CI and review gate
+Claude reviews the exact PR head SHA. Approval is an exact-SHA commit status when available, otherwise an exact-SHA PR comment checked procedurally. Any push invalidates approval. To avoid an infinite self-invalidating loop, the approval is not committed into the reviewed branch; the durable review record is the PR status/comment. Repositories/accounts without enforceable required checks use the documented manual merge checklist.
 
-Every PR runs deterministic install, lint, typecheck, tests, production build, and `npm audit --audit-level=high`. Privacy tests use a production server.
+## Delivery and deployment
 
-`claude-review` is a required commit status posted only after Claude reviews the exact PR head SHA. The review records that SHA. Any later commit has no status and cannot merge until rereviewed. This avoids a review-file commit changing the reviewed SHA.
-
-## Remote delivery and deployment
-
-Agents write through GitHub APIs on isolated branches; verification runs on GitHub-hosted runners. No local checkout/build is created. Vercel imports the private repository, uses per-request rendering, and keeps Toolbar/analytics disabled.
+Agents write through remote GitHub APIs; GitHub-hosted runners verify. Vercel imports the private repo, renders per request, and disables Toolbar/analytics. Expected limitations: invented fixtures do not establish real competition accuracy; production needs verified sources, change monitoring, and legal/licensing review.
