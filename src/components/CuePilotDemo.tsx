@@ -185,7 +185,7 @@ function CuePilotApp() {
 
   const content = selectedRoutine ? (
     <RoutineDetail
-      key={selectedRoutine.id}
+      key={`${selectedRoutine.id}:${selectedRoutineCompetitionId ?? ""}`}
       routine={selectedRoutine}
       initialCompetitionId={selectedRoutineCompetitionId}
       workspace={workspace}
