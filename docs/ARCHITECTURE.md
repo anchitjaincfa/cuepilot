@@ -11,15 +11,19 @@ Semantic React presentation calls application services for assignment, inspectio
 1. Reject files over 60 MB.
 2. Classify MP3/WAV/M4A/FLAC in a worker. The cumulative byte count of buffers actually returned to classification is capped at 64 KB. Repositioning consumes no budget, but every seek/read range is overflow-checked and validated within `File.size`.
 3. MP3: parse synchsafe ID3v2 sizes and footer flag; skip bounded repeated leading tags; require three consecutive valid compatible frames. Full streaming frame walk shares the 4 MB chunk pass with SHA-256 and recognizes validated trailing/appended ID3v1/ID3v2/APE tags. Exact duration is the sum of per-frame sample counts over sample rate.
-4. WAV: validated RIFF `fmt ` and `data`.
-5. FLAC: validated STREAMINFO.
-6. M4A: bounded ISO-BMFF box walk, including tail-`moov` search. Select enabled audio track, calculate from audio `mdhd` duration/timescale, and apply supported v0/v1 rate-1 `elst` empty-edit/trim policy with correct movie/media timescales. Unsupported edit semantics are unknown.
+4. WAV: validated RIFF `fmt `/`data`; overflow-check and clamp chunk ranges. Data size zero, `0xFFFFFFFF`, beyond-file ranges, RF64, or unsupported compressed formats without a validated fact are unavailable.
+5. FLAC: validated STREAMINFO; `totalSamples = 0` is unavailable.
+6. M4A: bounded ISO-BMFF walk including tail `moov`. Exact duration requires one deterministically selected enabled audio track with nonzero timescale and duration neither zero nor version-width all-ones. `mvex`/`moof` fragmentation and ambiguous multiple enabled audio tracks are unavailable unless that inspector version explicitly supports deterministic selection/timing. Use audio `mdhd`, with only supported v0/v1 rate-1 `elst` empty-edit/trim semantics. Unsupported edit semantics may decode only when validated mdhd supplies a safe upper bound; otherwise unknown.
 7. Hash concurrently with lockfile-pinned `@noble/hashes` SHA-256, incremental 4 MB chunks, progress/cancellation. Web Crypto and known vectors are the oracle.
 8. If a complete MP3 walk fails, only a conservatively bounded estimate may be emitted. Bounds include all unwalked regions/tags/padding/rate uncertainty; it never becomes exact.
 9. A near-edge estimate may request one main-thread decode. It needs known `hiMs`, channels, and the actual `AudioContext.sampleRate`. Projected PCM is `ceil((hiMs/1000) * contextRate * channels * 4)`, capped at 128 MB.
 10. The 15-second timer starts immediately before decode and covers decode only. Decode concurrency is one. An abandoned non-cancellable decode holds the slot; no retry starts until it settles and late output is discarded/released.
 
-Exact rational duration converts with ceiling to integer ms. Estimated rational lower/upper bounds use floor/ceiling. Container/decoded exact evidence has error zero.
+Validated container rational duration converts with ceiling to integer ms and has error zero. Estimated rational lower/upper bounds use floor/ceiling. Browser-decoded duration is an estimate: its error covers the supported codec's maximum delay/padding plus one sample at the actual context rate. The decoded interval must be contained within the prior estimate interval and wholly clear rule edges; otherwise the result remains unknown.
+
+## Fixture acceptance
+
+Required fixtures cover valid and invalid MP3 frame/tag walks; PCM WAV plus zero/sentinel/out-of-file/RF64/compressed cases; valid and zero-total-sample FLAC; and non-fragmented single-audio M4A plus zero/all-ones duration, zero timescale, multiple enabled audio, fragmentation, tail moov, supported/unsupported edit lists. Decode fixtures cover codec delay/padding, one-sample error, interval containment, and every edge. Exact fixtures use independent expected durations; placeholders and unsupported cases assert unknown.
 
 ## Duration decision
 
