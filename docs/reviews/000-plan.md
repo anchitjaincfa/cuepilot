@@ -78,3 +78,15 @@ Three medium false-pass gaps remained: M4A exactness did not prove sample counts
 - Exact M4A requires stts sample count equal to stsz, overflow-checked stsc plus stco/co64 ranges wholly inside File and mdat, and supported edit media ranges within mdhd duration. Fixtures cover count, truncation, offset, overflow, mdat, and edit-range mismatches.
 - Decode only raises the prior lower bound: [max(lo, decodedLo), hi]. It never shrinks hi or produces pass. A warn-like truncated decode with hi beyond fail stays fail-possible/unknown unless its lower bound proves fail.
 - Absent elst means no edit. A supported empty-edit entry has media_time=-1 and positive duration. A present zero-entry elst is unsupported and unknown. Fixtures distinguish all three.
+
+## Ninth verdict: CHANGES
+
+Three medium gaps remained: M4A presentation/edit arithmetic and sample-table layout were not fully proven; SECURITY had lost explicit FLAC/WAV/overflow requirements; and decode did not require a known codec delay/padding bound.
+
+## Ninth revision disposition
+
+- M4A with elst uses exact presentation duration equal to the sum of segment durations in validated mvhd timescale, rounded up. Edit media ranges use overflow-safe cross multiplication and stay within mdhd duration; version/rate/timescales and leading-empty/trim shape are explicit.
+- Exact sample layout requires stts count equal stsz, stsc first_chunk starting at 1 and strictly increasing, implied sample total equal stsz, valid sample-description references, and checked stco/co64 ranges inside File and mdat. mdat size-zero and largesize semantics are explicit.
+- SECURITY again states FLAC last-frame, WAV header/formula, and checked-overflow rules.
+- Decode requires a tested finite codec/decoder delay-padding bound. Unknown bound remains unknown and does not decode.
+- Fixtures cover truncation/count/offset/description/mdat/edit/timescale cases and known versus unknown codec bounds.
