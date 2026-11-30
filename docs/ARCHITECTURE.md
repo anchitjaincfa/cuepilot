@@ -13,18 +13,18 @@ Semantic React presentation calls application services for assignment, inspectio
 3. MP3: parse synchsafe ID3v2 sizes and footer flag; skip bounded repeated leading tags; require three consecutive valid compatible frames. Full streaming frame walk shares the 4 MB chunk pass with SHA-256 and recognizes validated trailing/appended ID3v1/ID3v2/APE tags. Exact duration is the sum of per-frame sample counts over sample rate.
 4. WAV: exact duration is `(dataSize/blockAlign)/sampleRate` only for supported uncompressed formats with nonzero channels/rate, byte-aligned bits, `blockAlign = channels*bitsPerSample/8`, `byteRate = sampleRate*blockAlign`, aligned data size, and a fully in-bounds data chunk. Zero/sentinel/out-of-bounds, RF64, compressed/unsupported, or header mismatch is unavailable.
 5. FLAC: exact duration requires STREAMINFO `sampleRate > 0` and `totalSamples > 0`, plus a validated last frame whose start-sample + block-size equals total samples. Missing/mismatch is unknown.
-6. M4A: exact duration requires one selected audio track; valid `mdhd`; equal `stts` duration; total `stts` sample count equal to `stsz.sample_count`; and overflow-checked `stsc` plus `stco`/`co64` mapping every sample byte range wholly inside File and `mdat`. Fragmentation, ambiguity, truncation, count/offset/range mismatch is unknown.
-7. Edit policy: absent `elst` means no edit. Supported `elst` has one optional leading `media_time=-1`, positive-duration, rate-1 empty-edit entry followed by one rate-1 media edit wholly within mdhd duration. A present zero-entry box is unsupported, not an empty edit. Extra empty edits, unsupported rate, or out-of-range media span is unknown with no decode.
+6. M4A media tables: require mdhd/stts duration equality and stts count equal stsz. `stsc.first_chunk` starts 1, strictly increases within chunk count; sample_description_index references a supported stsd entry; expanded samples_per_chunk total equals stsz count. Map each sample size via stco/co64 using unsigned-64 overflow checks and require each range inside File and mdat. `mdat size=0` extends to EOF after a valid header; largesize must fit header and remaining File.
+7. M4A presentation: no elst uses mdhd duration/timescale. With v0/v1 elst, require valid nonsentinel/nonzero mvhd timescale and rate (integer 1, fraction 0). Permit one leading media_time=-1 positive empty edit, then positive media edits. Each satisfies `media_time*mvhd_ts + segment_duration*mdhd_ts <= mdhd.duration*mvhd_ts`. Presentation duration is sum segment_duration/mvhd timescale, rounded up. Zero-entry/invalid edit is unknown with no decode.
 8. Hash concurrently with lockfile-pinned `@noble/hashes` SHA-256 in 4 MB chunks.
 9. Incomplete MP3 walk may emit only a bounded estimate.
-10. Near-edge estimate may request one decode with known upper bound/channels/context rate and <=128 MB projection.
+10. Near-edge estimate may request one decode only with known upper bound/channels/context rate, <=128 MB projection, and a tested finite codec/decoder maximum delay-padding bound. Unknown bound means unknown/no decode.
 11. Decode-only timer is 15 seconds; concurrency is one; an abandoned decode holds the slot until settled.
 
 Validated container duration rounds up with error zero; estimate bounds round outward. Decode only supplies conservative lower bound `decodedLo` after codec padding/sample subtraction. Combine prior `[lo,hi]` as `[max(lo,decodedLo),hi]`; never shrink hi. Conflict is unknown. Re-evaluation may prove fail, or warn only when unchanged `hi<=L`; never pass. A fail-possible `hi>L` stays unknown unless lower bound exceeds L.
 
 ## Fixture acceptance
 
-Required fixtures cover prior cases plus M4A stts/stsz count mismatch, truncated/overflow/out-of-mdat chunk mapping, a valid media_time=-1 empty-edit entry, zero-entry elst, and out-of-mdhd edit range. Decode fixtures include truncated warn-like lower bound with prior hi beyond fail; it remains fail-possible/unknown. Decode never shrinks hi or produces pass.
+Required fixtures cover stts/stsz and implied stsc sample-total mismatches; first_chunk ordering/range; invalid sample-description index; truncated/overflow/out-of-mdat stco/co64; valid and invalid mdat size-0/largesize; no-elst mdhd timing; leading empty edit, trim, zero-entry, invalid rate, out-of-range edit, and differing mvhd/mdhd timescales. Decode fixtures include known and unknown codec delay/padding bounds and prove unknown bound prevents decode. Decode never shrinks hi or produces pass.
 
 ## Duration decision
 
