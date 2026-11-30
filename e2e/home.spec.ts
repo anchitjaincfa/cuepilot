@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test("landing page communicates the local-first promise", async ({ page }) => {
+test("workspace exposes the core competition-music workflow", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", {
-      name: "Your music should hit the stage—not a submission error.",
-    }),
+    page.getByRole("heading", { name: "Every cue, under control." }),
   ).toBeVisible();
-  await expect(page.getByText("Your audio never leaves this browser.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add routine" })).toBeVisible();
+  await expect(page.getByText("Demo workspace. Rules and results are illustrative")).toBeVisible();
 });
