@@ -13,7 +13,7 @@ A full MP3 frame walk shares streaming chunks with pinned `@noble/hashes` SHA-25
 Placeholder or inconsistent fields never authorize pass.
 
 - **FLAC:** exact duration requires `sampleRate>0`, `totalSamples>0`, and agreement with the validated last frame's start-sample plus block size.
-- **WAV:** exact duration requires supported uncompressed format; nonzero channels/rate; byte-aligned bits; `blockAlign=channels*bits/8`; `byteRate=sampleRate*blockAlign`; aligned nonzero, non-sentinel data size wholly in bounds. RF64, compression, mismatch, or truncation is unknown without an independent supported fact.
+- **WAV:** exact duration requires supported uncompressed format; nonzero channels/rate; byte-aligned bits; `blockAlign=channels*bits/8`; `byteRate=sampleRate*blockAlign`; aligned nonzero, non-sentinel data size wholly in bounds. RF64, compression, mismatch, or truncation is unknown.
 - **M4A:** mdhd/stts/stsz, stsc/stco/co64, stsd reference, mdat containment, and edit bounds follow PRODUCT.md. All additions/multiplications use checked unsigned 64-bit or wider arithmetic. `mdat size=0` means to EOF only after valid header bounds; largesize is validated against header and File.
 - Clamping is parsing safety only and never duration evidence.
 
