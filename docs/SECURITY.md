@@ -1,57 +1,52 @@
 # Security and Privacy
 
-## Enforceable MVP promise
+## Enforceable promise
 
-CuePilot processes supported music locally. It neither uploads nor persists audio bytes and exposes no product-data API. Automated production-mode tests enforce the promise.
+CuePilot processes supported music locally, does not persist audio bytes, and exposes no product-data API. Production-mode tests enforce this.
 
 ## File controls
 
-- MP3/WAV/M4A/FLAC allowlist from worker-side magic classification of at most 64 KB.
-- 60 MB pre-inspection cap.
-- Declared MIME/extension retained only as untrusted evidence; mismatches are visible to rules.
-- Container parsing first; fallback decode limited to 128 MB projected PCM and 15 seconds.
-- Cooperative parsing/hash cancellation and honest non-cancellable browser-decode behavior.
-- Incremental SHA-256 in 4 MB worker chunks, verified against known and boundary vectors.
-- No File, Blob, ArrayBuffer, sample, or object URL in persistence.
+Allow only MP3/WAV/M4A/FLAC detected by worker magic inspection. Reject above 60 MB. Classification reads at most 64 KB; MP3 logic safely validates/skips declared ID3v2 size. Duration parsing may use separately bounded seeks/box walks, including tail-`moov` M4A. Fallback decode requires known projection inputs, <=128 MB projected PCM, and 15 seconds. Incremental SHA-256 uses a lockfile-pinned `@noble/hashes` implementation in 4 MB chunks, with Web Crypto test oracle. No raw audio-bearing object enters storage.
 
 ## Request and storage allowlists
 
-Privacy tests run against a production build and attach at Playwright browser-context level, before page creation. They reject every request except explicit same-origin document and immutable Next.js asset paths needed to operate the page. No analytics, Vercel Toolbar, third-party font, beacon, WebSocket, data API, or unexpected same-origin path is allowed.
+Playwright privacy tests attach at browser-context level before page creation. The request allowlist contains only:
 
-Tests instrument browser-context requests plus page `fetch`, XHR, `sendBeacon`, WebSocket, form submission, service workers, and console. Canary audio bytes, file names, fingerprints, and studio metadata must not occur in URL, headers, or bodies.
+- same-origin document/navigation
+- immutable same-origin `/_next/static/**` assets
+- the same-origin inspector worker script
+- same-origin App Router RSC requests/prefetches, including `_rsc` query variants, limited to known application routes and GET/HEAD
 
-Storage tests enumerate cookies, local/session storage, Cache Storage, service workers, and every IndexedDB database/store/field. Only versioned CuePilot metadata keys and allowlisted domain fields may exist. Raw bytes and object URLs fail the suite. SHA-256 and byte length are permitted only in the defined `MusicVersion` record.
+No generic same-origin escape hatch exists. Product-data/API paths, analytics, Vercel Toolbar, third-party fonts, beacons, unexpected WebSockets, and unrecognized prefetches fail.
+
+Tests also instrument page fetch/XHR/sendBeacon/WebSocket/forms/service workers/console. Canary bytes, names, fingerprints, and studio metadata must not appear in outbound URLs, headers, or bodies.
+
+Storage tests enumerate cookies, local/session storage, Cache Storage, service workers, and every IndexedDB database/store/field. Only versioned CuePilot metadata/domain fields are allowed. Raw bytes, File/Blob/ArrayBuffer, samples, and object URLs fail. SHA-256/byte length are permitted only in `MusicVersion`.
 
 ## CSP and headers
 
-Per-request Vercel middleware generates a cryptographically random nonce and a complete CSP covering:
+Per-request middleware creates a cryptographically random nonce. Policy includes:
 
 - `default-src 'self'`
-- nonce-based `script-src` and `style-src`
-- constrained `img-src` and `font-src`
-- `connect-src 'self'` with no product-data endpoints
-- `worker-src 'self' blob:` only if the production worker requires it
-- `object-src 'none'`
-- `base-uri 'none'`
-- `frame-ancestors 'none'`
-- `form-action 'self'`
+- strict nonce-based `script-src` with no `unsafe-inline` or `unsafe-eval`
+- nonce-based `style-src-elem`
+- `style-src-attr 'unsafe-inline'` because the React UI uses style props
+- constrained `img-src`, `font-src`, and `connect-src`
+- `worker-src 'self' blob:` only if the production worker bundle requires blob
+- `object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
 
-Also set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, restrictive `Permissions-Policy`, and production HSTS. Tests assert the deployed header values and that required elements receive the request nonce. Vercel Toolbar and analytics remain disabled.
+Allowing inline style attributes is a documented, narrow presentation-only tradeoff; scripts remain strict and user content never enters style values. A later CSS-class migration can remove it. Browser tests collect CSP violation events/console reports and require zero violations through all core flows.
 
-## Rule and reporting integrity
+Also set nosniff, strict-origin referrer policy, restrictive Permissions Policy, and production HSTS. Vercel Toolbar/analytics remain off.
 
-Every result exposes rule content hash, source/effective date, engine/inspector versions, evidence source, and exact decision semantics. Invented demo fixtures are labeled and cannot be mistaken for official competition rules.
+## Integrity semantics
 
-Unknown never silently becomes pass. Staff may confirm only a rule marked `humanReviewable`; the result stays unknown and readiness stays incomplete. Only declared warnings may be resolved, and every resolution binds to the evidence fingerprint.
+Unavailable duration is unknown. Human attestation on a declared `humanReviewable` unknown yields a visible, fingerprint-bound **resolved warn — staff-confirmed human review**, never pass. Stale/mismatched evidence is incomplete before old severity is considered. Time rules supply the earliest `validUntil` boundary.
 
-Stale runs cannot export. Non-ready exports are conspicuously marked `DRAFT — NOT READY`.
+Invented fixtures are labeled and cannot be mistaken for official rules. Stale evidence cannot export; fresh non-ready output is `DRAFT — NOT READY`.
 
-## Threat model
+## Release gates and limitations
 
-Protected assets are unreleased music, studio/routine metadata, provenance, and decisions. Threats include accidental upload, malicious/corrupt files, memory exhaustion, XSS, stale decisions, privacy regression, and future cross-tenant access.
+No merge with failed checks, high-severity audit, privacy/storage/CSP violation, blocking Claude finding, or missing exact-SHA Claude approval. When GitHub account rules cannot enforce the status, the exact-SHA PR comment and manual checklist are a procedural gate. Approval is never committed after review.
 
-## Release gates
-
-No merge with red lint/types/tests/build, a high-severity audit finding, privacy/storage allowlist failure, blocking Claude finding, or missing `claude-review` status for the exact head SHA. Production also requires mobile/desktop smoke tests and verified headers.
-
-Before real accounts or uploads, add tenant-scoped authorization, secure auth, encrypted storage, signed URLs, scanning, retention/deletion, audit logs, abuse controls, incident response, and privacy/legal review.
+This MVP does not prove official competition-rule accuracy. Real launch requires verified primary sources, monitored changes, tenant authorization, secure auth/storage, retention/deletion, abuse controls, incident response, and privacy/legal/licensing review.
