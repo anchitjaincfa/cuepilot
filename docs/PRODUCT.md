@@ -47,24 +47,27 @@ The primary MP3 path performs a full validated frame walk while the same streami
 
 A non-fragmented file with exactly one deterministically selected enabled audio track uses that track's `mdhd.duration / mdhd.timescale`, not movie-header duration. `timescale = 0`, `duration = 0`, version-width all-ones duration, multiple enabled audio tracks without an explicit selection rule, or fragmentation via `mvex`/`moof` is unavailable unless a future inspector version explicitly supports the case.
 
-If `elst` is absent, validated media duration is exact. Supported edit lists are v0/v1, rate 1, with validated empty edits and media-time trims; presentation duration is computed in proper movie/media timescales. Unsupported edit semantics may attempt decode only when validated `mdhd` evidence supplies a safe duration upper bound for PCM projection; without that bound the result is unknown.
+If `elst` is absent, validated media duration is exact. Supported edit lists are v0/v1, rate 1, with validated empty edits and media-time trims; presentation duration is computed in proper movie/media timescales. Unsupported edit semantics are always unknown and never invoke decode in the MVP.
 
 ## Inspection constraints
 
 - Allow MP3/WAV/M4A/FLAC; reject above 60 MB.
-- Duration placeholders are never exact. FLAC STREAMINFO `totalSamples = 0` is unavailable. WAV `data` size `0`, `0xFFFFFFFF`, beyond file bounds, RF64, or unsupported compressed formats without a validated duration fact are unavailable. All chunk arithmetic is overflow-checked and clamped to the enclosing chunk/file before use.
+- Duration placeholders are never exact. FLAC requires `sampleRate > 0`, `totalSamples > 0`, and agreement between STREAMINFO total samples and the validated last frame's start-sample plus block size; mismatch/unreadable last frame is unknown.
+- Exact WAV duration is `(dataSize / blockAlign) / sampleRate` only for supported uncompressed formats with nonzero channels/rate, byte-aligned bits, `blockAlign = channels * bitsPerSample / 8`, `byteRate = sampleRate * blockAlign`, and `dataSize % blockAlign = 0`. Data size `0`, `0xFFFFFFFF`, beyond file/container bounds, RF64, or unsupported compression without an independent validated fact is unavailable.
+- Exact M4A media duration requires selected-track `mdhd.duration` to equal the overflow-checked sum of `stts.sample_count * sample_delta` in the same media timescale. Mismatch is unknown.
+- Chunk/box sizes are overflow-checked and may be clamped only to keep parsing memory-safe. A clamped/truncated declared range is never exact-duration evidence.
 - Classification may receive at most 64 KB of bytes actually read. A seek itself consumes no byte budget but its offset/length is validated against file size before a read.
 - MP3 classification validates synchsafe ID3v2 sizes, footer flags, repeated leading tags, and tag bounds; it seeks past declared tags and requires at least three consecutive valid audio frames. The full walk recognizes validated trailing/appended ID3v1, ID3v2, and APE tags so they are not counted as audio.
 - Classification budget is separate from bounded duration parsing. M4A parsing may seek to a tail `moov` under byte, box, depth, seek, and time limits.
 - Incremental SHA-256 uses lockfile-pinned `@noble/hashes` in 4 MB worker chunks; Web Crypto is the test oracle.
 - Near-edge fallback decode is allowed only when a prior estimate provides `[lo, hi]`, channel count and actual decode-context rate are known, and projected PCM `ceil((hiMs / 1000) * decodeContext.sampleRate * channels * 4)` is <=128 MB.
-- Decoded duration is still an estimate. Its outward-rounded error interval includes the supported codec's maximum decoder delay/padding plus one sample at the decode-context rate. If that bound is unknown, decoding cannot decide the rule. Accept decoded evidence only when its entire interval is contained within the prior `[lo, hi]`; otherwise return unknown. It yields pass/warn/fail only when the decoded interval wholly clears both relevant edges.
+- Decoded duration is still an estimate. Its outward-rounded error interval includes the supported codec's maximum decoder delay/padding plus one sample at the decode-context rate. If that bound is unknown, decoding cannot decide the rule. Accept decoded evidence only when its entire interval is contained within the prior `[lo, hi]`; otherwise return unknown. In the MVP it may only raise the outcome to warn or fail when its interval wholly clears the corresponding edge; it never produces pass. Independent complete-decode proof sufficient for pass is deferred.
 - The 15-second budget applies to decode only, not classification, parsing, or hashing.
 - Only one decode may be in flight. If abandoned because `decodeAudioData` cannot stop, no retry/new decode starts until it settles and its late output is released.
 
 ## Fixture acceptance list
 
-The implementation fixture matrix must include: valid MP3 CBR/VBR full walks; truncated/corrupt MP3 and ID3 variants; valid PCM WAV; WAV zero/sentinel/out-of-file data sizes, RF64, and compressed WAV; valid FLAC plus zero-total-samples FLAC; single-track non-fragmented M4A with no edit list; supported rate-1 edit lists; zero/all-ones mdhd duration, zero timescale, multiple enabled audio tracks, fragmented mvex/moof, tail moov, and unsupported edit lists; decoded estimates inside/outside prior bounds and on each duration edge.
+The implementation fixture matrix must include: valid MP3 CBR/VBR full walks; truncated/corrupt MP3 and ID3 variants; valid PCM WAV plus blockAlign/byteRate/channel/rate/data-alignment mismatches, zero/sentinel/out-of-file sizes, RF64, and compressed WAV; valid FLAC plus zero sample rate, zero total samples, and STREAMINFO-versus-last-frame mismatch; single-track non-fragmented M4A with matching mdhd/stts, mdhd/stts mismatch, empty and supported rate-1 edit lists, zero/all-ones duration, zero timescale, multiple enabled tracks, fragmentation, tail moov, and unsupported edit lists; decoded estimates inside/outside prior bounds, truncated/abandoned decode, and every duration edge.
 
 Every accepted exact fixture has an independent expected duration. Every invalid/placeholder fixture expects unknown, never pass.
 
