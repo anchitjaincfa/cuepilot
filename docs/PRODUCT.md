@@ -2,89 +2,102 @@
 
 ## Product thesis
 
-CuePilot is a competition-music preflight and season-readiness workspace for dance studios. It gives studio staff one trustworthy place to match routines and music files against each competition's rules before submission, then track readiness through the season.
+CuePilot is a competition-music preflight and season-readiness workspace for dance studios. It helps staff match routines and music against each competition's rules before submission and then track evidence-backed readiness.
 
-The initial wedge is deliberately narrow: prevent rejected or late music. The product does not promise acceptance; it explains what it checked, what it could not determine, and which source rule supports each result.
+The initial wedge is deliberately narrow: prevent rejected or late music. CuePilot is a validation aid, never a guarantee. Every result explains what was checked, what remains unknown, and which versioned source supports it.
 
-## Users and jobs
+## Users
 
-- **Studio owner/director:** sees season-wide risk, deadlines, and readiness.
-- **Competition coordinator:** imports routines, selects events, resolves warnings, and exports a submission checklist.
-- **Teacher/choreographer:** supplies the correct music version and understands required edits.
-- **Future team member:** handles billing, permissions, and audit history.
+- **Studio owner/director:** sees season risk, deadlines, and readiness.
+- **Competition coordinator:** assigns music, runs checks, resolves eligible warnings, and exports checklists.
+- **Teacher/choreographer:** supplies the correct music version and completes human-review tasks.
 
-## MVP user journey
+## MVP journey
 
-1. Open a demo studio workspace with a seeded 2027 season.
-2. Review a dashboard of events, routines, deadlines, and unresolved findings.
-3. Add or select an audio file. In the browser, CuePilot verifies file signatures and records safe metadata; the MVP does not upload real music.
-4. Assign a routine and music version to competitions.
-5. Run deterministic preflight checks against versioned rule sets.
-6. Review every result with severity, measured and expected values, rule source, and remediation.
-7. Resolve eligible warnings, replace a file, or complete a human-review task.
-8. Export or print a readiness checklist.
+1. Open a demo workspace containing clearly labeled, wholly invented 2027 studios, competitions, routines, rule sources, and deadlines.
+2. Review events, entries, readiness, and unresolved findings.
+3. Select an audio file. CuePilot inspects it locally; no audio bytes are uploaded, persisted, or sent to an API.
+4. Assign the inspected music version to entries and competitions.
+5. Run deterministic checks against immutable, versioned rule fixtures.
+6. Review state, evidence, rule provenance, and remediation.
+7. Resolve only policy-eligible warnings, or record a distinctly labeled staff confirmation for a human-reviewable unknown.
+8. Export a normal checklist only when ready. A fresh but non-ready run may export only a conspicuous `DRAFT — NOT READY` report; stale evidence blocks export.
 
 ## MVP scope
 
 ### Included
 
-- Responsive dashboard, routines, competitions, preflight detail, and privacy settings.
-- Seeded data for multiple routines and competitions.
-- Deterministic rules engine with versioned fixtures.
-- File validation from header/magic bytes; extension and MIME are advisory.
-- Duration validation in integer milliseconds with explicit tolerance and near-limit behavior.
-- Closed applicability and explicit result states.
-- Client-side demo persistence; no real audio upload.
-- Accessible keyboard operation, focus states, reduced motion, and WCAG AA contrast.
-- Unit, integration, privacy-network, and end-to-end smoke tests in GitHub Actions.
-- Vercel deployment from the private GitHub repository.
+- Responsive dashboard, routines, competitions, preflight, and privacy/settings surfaces.
+- Invented seeds; no copied competition rules or real studio/customer data.
+- Deterministic engine and versioned fixtures.
+- MP3, WAV, M4A, and FLAC allowlist.
+- 64 KB worker-side magic-byte classification; extension and MIME are untrusted hints.
+- Container duration parsing with bounded decode fallback.
+- Exact duration/tolerance semantics and honest unknowns.
+- Client-side demo persistence, accessible UX, and printable/exportable readiness reports.
+- Tests in every milestone, GitHub Actions verification, Claude review, and Vercel deployment.
 
 ### Excluded
 
-Server-side audio storage, automated portal submission, editing/transcoding, billing, rule scraping, production authentication, and production database storage.
+Server-side product-data APIs, audio storage/distribution, automated portal submission, editing/transcoding, payments, scraping, production accounts, and production database storage.
 
-## Rule and result contract
+## Rule contract
 
-Rules use a closed `appliesTo` union. Initial targets are audio file, routine, entry, and event. A non-applicable rule returns `not_applicable`; missing or unreliable evidence returns `unknown`.
+`appliesTo` is a closed union: audio file, routine, entry, or event. Results are exactly `pass | warn | fail | unknown | not_applicable`. Each finding contains the rule content hash, rule-set and engine versions, source URL/effective date, measured and expected values, duration evidence when relevant, and an explanation.
 
-Result states are `pass | warn | fail | unknown | not_applicable`. Warnings may be unresolved or resolved with an auditable reason. Rollup precedence is:
+An extension/MIME versus magic-byte mismatch is recorded as evidence metadata. A competition rule decides whether that mismatch is informational, a warning, or a failure; the inspector does not silently rename or reinterpret it.
 
-`fail > unknown > unresolved warn > pass > resolved warn/not_applicable`
+### Duration decision table
 
-Every finding includes rule-set version, source URL, source effective date, engine version, measured/expected values when available, and an explanation.
+All values are integer milliseconds. For a maximum `limitMs` and explicit non-negative `toleranceMs`, define `L = limitMs + toleranceMs`.
 
-Durations are integer milliseconds. Each duration rule declares tolerance. Values in a near-limit band are not silently passed. If duration is estimated, a near-limit result is `unknown` until bounded decode confirms it. `durationSource` records the evidence.
+| Evidence | Condition | Result |
+|---|---|---|
+| Exact container/decoded | `d <= limitMs` | pass |
+| Exact container/decoded | `limitMs < d <= L` | warn |
+| Exact container/decoded | `d > L` | fail |
+| Estimated interval | `d + estimateErrorMs <= limitMs` | pass |
+| Estimated interval | `d - estimateErrorMs > limitMs` and `d + estimateErrorMs <= L` | warn |
+| Estimated interval | `d - estimateErrorMs > L` | fail |
+| Estimated interval | crosses `limitMs` or `L` | unknown |
 
-## File handling
+`durationSource` is `container | decoded | estimated | unavailable`. Estimated evidence must include a non-negative `estimateErrorMs`; an estimate near either edge is unknown until bounded decode provides exact evidence.
 
-- Detect formats from header/magic bytes.
-- Reject files above 60 MB before decode.
-- Use bounded decode and release buffers promptly on mobile.
-- Compute SHA-256 in a worker with progress and cancellation.
-- Store SHA-256 with byte length.
-- Never transmit audio bytes; privacy tests enforce this.
+## Readiness is not rule severity
 
-## Success criteria
+`ReadinessRollup` is `blocked | incomplete | needs_attention | ready`:
 
-- Each non-passing result has an understandable next action.
-- Identical input and rule-set versions produce identical output.
-- No real audio bytes leave the browser.
-- CI passes lint, types, unit/privacy/e2e tests, and production build.
-- Core flows work at 360 px and desktop with keyboard-only navigation.
-- Production exposes security headers and a complete CSP.
-- New rule fixtures require no presentation-code changes.
+1. **blocked:** at least one applicable failure.
+2. **incomplete:** no music, no run, stale run, zero applicable checks, or any applicable unknown.
+3. **needs_attention:** fresh applicable evidence with no failure/unknown, but at least one unresolved warning.
+4. **ready:** music exists; the run is fresh; at least one check applies; every applicable result is pass or an eligible resolved warning.
 
-## Delivery milestones
+Rule aggregation remains `fail > unknown > unresolved warn > pass > resolved warn/not_applicable`, but presentation uses the readiness model above.
 
-1. Plan: product, architecture, security, review record.
-2. Foundation: Next.js, design tokens, CI, domain types, fixtures, tests.
-3. Preflight: safe inspection, fingerprint worker, rules engine, privacy tests.
-4. Experience: dashboard and coordinator workflow with responsive/a11y tests.
-5. Hardening: security, performance, e2e, Claude review and remediation.
-6. Deploy: Vercel import, production smoke tests, documentation.
+A warning is resolvable only when its rule declares `resolutionPolicy: acknowledge | override_with_reason`. Resolution records actor, reason, timestamp, and evidence fingerprint. Unknown is never resolved into pass. A rule may declare `humanReviewable`; staff confirmation is stored and displayed as **Staff-confirmed human review**, remains an unknown result, and therefore keeps readiness incomplete.
 
-Tests ship in every milestone, never as a final clean-up task.
+## File-inspection limits
 
-## Later roadmap
+- Allow only MP3, WAV, M4A, and FLAC identified from the first 64 KB in a worker.
+- Reject above 60 MB before inspection/decode.
+- Parse duration from MP3 frame/Xing/VBRI, WAV RIFF chunks, M4A ISO-BMFF timing boxes, or FLAC STREAMINFO where valid.
+- Fallback decode only if projected PCM is at most 128 MB and the operation stays within a 15-second budget.
+- Hash incrementally in a worker using 4 MB chunks, with progress and cooperative cancellation.
+- Cancellation is honest: parsing/hashing stops between chunks; browser `decodeAudioData` may not be interruptible, so CuePilot ignores and releases a late result rather than claiming the platform operation was cancelled.
 
-Production auth and tenant isolation; encrypted storage with retention; reviewed rule ingestion; audio editing; calendar and fee billing; roster/portal integrations; cheer and skating rule packs.
+## Evidence fingerprint and staleness
+
+The fingerprint includes music SHA-256 and byte length, `inspectorVersion`, rule content hash, engine version, competition timezone, and declared rule inputs. Resolutions are bound to this fingerprint and stop applying when it changes.
+
+Each run also records `evaluatedAt` and optional `validUntil`. It is stale when the fingerprint changes, its validity expires, or the relevant timezone-derived date context changes.
+
+## Success and delivery gates
+
+- Identical evidence and rules produce identical output.
+- No audio bytes leave the browser or enter persistent storage.
+- Core flows work at 360 px, desktop, and keyboard-only.
+- CI passes lint, types, unit/integration/privacy/e2e tests, build, and high-severity audit gate.
+- A required Claude review status approves the exact PR head SHA; any push invalidates it.
+- Production uses per-request rendering for nonce CSP and contains no product-data API.
+
+Milestones: plan; foundation; inspection/engine; coordinator experience; hardening; Vercel deployment. Tests ship with every milestone.
