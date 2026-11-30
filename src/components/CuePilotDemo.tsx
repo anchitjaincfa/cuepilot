@@ -6,7 +6,6 @@ import {
   aggregateStatus,
   AudioFormat,
   Competition,
-  demoWorkspace,
   formatDuration,
   loadWorkspace,
   resetWorkspace,
