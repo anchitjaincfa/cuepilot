@@ -10,7 +10,12 @@ Allow only MP3/WAV/M4A/FLAC; reject over 60 MB. Classification's 64 KB cap count
 
 A full MP3 frame walk shares streaming chunks with pinned `@noble/hashes` SHA-256 and yields exact duration; unsafe bitrate sampling is forbidden. Any fallback estimate stays uncertain. Web Crypto is the hash-test oracle.
 
-Placeholder or inconsistent fields never authorize pass. M4A additionally requires stts sample count equal to stsz and overflow-checked stsc plus stco/co64 ranges wholly inside File and mdat. Supported edit media ranges stay within mdhd duration. Fragmentation, truncation, count/offset mismatch, ambiguity, or unsupported edits are unknown. Clamping is parsing safety only.
+Placeholder or inconsistent fields never authorize pass.
+
+- **FLAC:** exact duration requires `sampleRate>0`, `totalSamples>0`, and agreement with the validated last frame's start-sample plus block size.
+- **WAV:** exact duration requires supported uncompressed format; nonzero channels/rate; byte-aligned bits; `blockAlign=channels*bits/8`; `byteRate=sampleRate*blockAlign`; aligned nonzero, non-sentinel data size wholly in bounds. RF64, compression, mismatch, or truncation is unknown without an independent supported fact.
+- **M4A:** mdhd/stts/stsz, stsc/stco/co64, stsd reference, mdat containment, and edit bounds follow PRODUCT.md. All additions/multiplications use checked unsigned 64-bit or wider arithmetic. `mdat size=0` means to EOF only after valid header bounds; largesize is validated against header and File.
+- Clamping is parsing safety only and never duration evidence.
 
 Decode projection uses upper duration bound, actual decode-context rate, channels, and four bytes/sample; cap 128 MB. Only one decode runs. An abandoned browser decode retains the slot until settled. The decode-only timer is 15 seconds.
 
@@ -27,7 +32,7 @@ Per-request nonce policy keeps `script-src` strict without unsafe-inline/eval, u
 ## Integrity
 
 - Exact validated container duration rounds up and has zero error; estimate bounds round outward.
-- Browser decode only raises the prior lower bound: `[lo,hi] -> [max(lo,decodedLo),hi]`. It never lowers hi or produces pass; fail-possible hi remains unknown unless lower bound proves fail.
+- Browser decode is disabled unless the detected codec/decoder profile has a tested finite maximum delay/padding bound. Unknown bound remains unknown with no decode. With a known bound, decode only raises lower bound: `[lo,hi] -> [max(lo,decodedLo),hi]`; it never lowers hi or produces pass.
 - M4A uses cross-checked mdhd/stts/stsz/chunk mapping. Absent elst means no edit; a valid media_time=-1 entry is a supported empty edit; zero-entry elst is unsupported. Unsupported/out-of-range edits are unknown and never decoded.
 - Fingerprints are versioned SHA-256 digests of RFC 8785 canonical JSON. Runs/resolutions retain digest plus MusicVersion ID, not the raw tuple.
 - Human attestation yields fingerprint-bound resolved warn, never pass.
@@ -37,7 +42,7 @@ Per-request nonce policy keeps `script-src` strict without unsafe-inline/eval, u
 
 ## Fixture security acceptance
 
-CI includes PRODUCT.md's full matrix, including stts/stsz mismatch, truncated/overflow/out-of-mdat chunk maps, valid empty-edit entry versus zero-entry elst, out-of-range edit spans, and truncated decode with warn-like lower bound but fail-possible hi. These remain unknown/fail-possible; decode never shrinks hi or produces pass.
+CI includes PRODUCT.md's full matrix: FLAC/WAV invariants; stts/stsz and expanded stsc totals; first_chunk/sample-description errors; stco/co64/mdat size-0/largesize bounds; leading-empty/trim/timescale/edit-range cases; and known/unknown decode delay bounds. Unknown codec bounds prohibit decode. Decode never shrinks hi or produces pass.
 
 ## Release gates
 
