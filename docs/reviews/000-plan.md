@@ -2,46 +2,40 @@
 
 ## Scope
 
-Independent review of CuePilot's product, architecture, privacy, testing, and deployment plan before implementation.
+Independent review of CuePilot product, architecture, privacy, testing, and deployment planning.
 
 ## First verdict: CHANGES
 
-Blockers: open `appliesTo`; no unknown; ambiguous duration/tolerance; false Web Audio assumptions; unbounded decode; incomplete CSP; unenforced privacy; delayed tests.
+Open applicability, missing unknown, ambiguous duration, unsafe Web Audio assumptions, unbounded decode, incomplete CSP, unenforced privacy, and delayed tests.
 
-## First revision
+## Second verdict: APPROVE, with findings folded in
 
-Added closed applicability; explicit result states; integer-ms tolerance; magic detection; 60 MB/bounded decode; nonce CSP; privacy tests; tests per milestone.
-
-## Second verdict: APPROVE
-
-Medium findings folded in: complete CSP; Toolbar/analytics off; duration source/estimate uncertainty; engine/timezone staleness; SHA-256 plus bytes; worker hashing; centralized result precedence.
+Completed CSP/privacy, duration evidence, staleness identity, worker hashing, and result precedence.
 
 ## Third verdict: CHANGES
 
-Gaps: static deployment versus nonce; underspecified formats/sniff/parser/decode/cancellation; ambiguous duration equality; severity/readiness conflation; incomplete resolution/fingerprint/time contracts; missing audit/exact-SHA gate; incomplete privacy/storage allowlists; unclear seed/export provenance.
-
-## Third revision
-
-Added per-request rendering; bounded MP3/WAV/M4A/FLAC inspection; exact edge table; separate readiness; fingerprint-bound warning/human review; complete staleness; audit/review gate; context request/storage allowlists; invented seeds and safe export rules.
+Static versus nonce runtime, underspecified inspection/decode, ambiguous edges/readiness, incomplete fingerprint/time/review/privacy/export contracts.
 
 ## Fourth verdict: CHANGES
 
-Six medium documentation gaps remained:
+Remaining gaps in MP3/M4A inspection, interval semantics, human attestation, freshness ordering, procedural review enforcement, inline-style CSP, and RSC/worker privacy allowlists.
 
-1. Unavailable duration, exact interval-edge crossing, MP3 CBR estimation/error, and decode ordering/projection eligibility were not exact.
-2. MP3 ID3v2 skipping, classification-versus-duration seek scope, tail `moov`, and the incremental SHA implementation/oracle were unnamed.
-3. Human review could not both remain unknown and permit ready.
-4. Old failures could outrank stale evidence, and `validUntil` derivation was optional without a rule.
-5. The exact-SHA gate assumed enforceable repository rules and risked a post-review commit loop; source limitations were incomplete.
-6. CSP did not address React inline style attributes, and privacy allowlists omitted RSC prefetch/worker requests.
+## Fifth verdict: CHANGES
 
-## Fourth revision and disposition
+Six medium findings remained:
 
-- Unavailable is unknown. Edge crossing is exactly `d-e <= edge < d+e`. MP3 CBR estimation uses payload size/bitrate with an explicit error bound. Resolution order is parse, bounded estimate, then eligible bounded main-thread decode only for near-edge unknown; unknown projection inputs prohibit decode.
-- MP3 classification validates and skips ID3v2 declared size. The 64 KB limit is classification-only; duration uses bounded seeks/box walks including tail `moov`. SHA uses lockfile-pinned `@noble/hashes` incrementally with Web Crypto oracle tests.
-- Human attestation derives a visible, fingerprint-bound resolved warning from a human-reviewable raw unknown. It never becomes pass but may satisfy ready.
-- Stale/mismatched runs are incomplete regardless of old failures. Time rules emit boundaries; `validUntil` is their earliest and is absent only when none exists.
-- Exact-SHA approval lives in PR status/comment, never a post-review commit. If rules cannot enforce it, the gate is procedural. Invented-source and production-verification limitations are explicit.
-- CSP allows `style-src-attr 'unsafe-inline'` only for React style props, keeps scripts nonce-strict, documents the tradeoff, and tests zero violations. Privacy allows only enumerated same-origin RSC/prefetch and worker requests.
+1. MP3 CBR sampling could falsely appear bounded; a complete frame walk should provide exact duration and share the hash stream.
+2. Integer-ms rounding, exact evidence error, M4A audio-track timing, and edit-list policy needed explicit definitions.
+3. PCM projection used the wrong rate/bound assumptions and lacked single-flight behavior for abandoned browser decode.
+4. Classification byte accounting, validated seeks, ID3 footer/repeated/appended tags, and the minimum valid-frame run were incomplete.
+5. Fingerprinting did not specify a canonicalization standard/digest envelope or minimal persisted identity.
+6. Entry readiness precedence and parent rollup/counts were not fully deterministic.
 
-All fourth-review findings are now incorporated. Rereview must target the new exact head SHA.
+## Fifth revision disposition
+
+- A full validated MP3 frame walk now shares the streaming hash pass and yields exact rational duration. Estimate is fallback-only and remains uncertain.
+- Exact rational milliseconds round up; estimated bounds round outward; container/decoded evidence has zero error. M4A selects enabled audio `mdhd` timing and supports only documented rate-1 edit-list semantics.
+- Decode projection uses `hiMs * actual context rate * channels * 4`, has a 128 MB cap, one slot, no retry while an abandoned decode runs, and a decode-only 15-second timer.
+- Classification counts only bytes read; all seeks are size-validated. MP3 handles ID3v2 footer/repetition and validated appended/trailing tags, and requires three consecutive valid frames.
+- The fingerprint is a versioned SHA-256 digest of an RFC 8785 canonical-JSON tuple. Runs/resolutions store only version, digest, and MusicVersion ID.
+- Entry readiness order is missing/freshness -> fresh fail -> fresh unknown/zero-applicable -> warning -> ready. Parent state is worst by `blocked > incomplete > needs_attention > ready` and includes per-state counts.
