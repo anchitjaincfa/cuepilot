@@ -45,9 +45,11 @@ The primary MP3 path performs a full validated frame walk while the same streami
 
 ### M4A duration
 
-A non-fragmented file with exactly one deterministically selected enabled audio track uses that track's `mdhd.duration / mdhd.timescale`, not movie-header duration. `timescale = 0`, `duration = 0`, version-width all-ones duration, multiple enabled audio tracks without an explicit selection rule, or fragmentation via `mvex`/`moof` is unavailable unless a future inspector version explicitly supports the case.
+A non-fragmented file with exactly one deterministically selected enabled audio track uses that track's `mdhd.duration / mdhd.timescale`. Sentinel timing, ambiguous tracks, or fragmentation is unavailable.
 
-If `elst` is absent, validated media duration is exact. Supported edit lists are v0/v1, rate 1, with validated empty edits and media-time trims; presentation duration is computed in proper movie/media timescales. Unsupported edit semantics are always unknown and never invoke decode in the MVP.
+Exact evidence also requires total `stts` sample count equal to `stsz.sample_count`; `stsc` plus `stco`/`co64` mapping every sample size to overflow-checked byte ranges wholly inside both `File.size` and an `mdat` payload; and `mdhd.duration` equal to the overflow-checked `stts` duration sum.
+
+Absent `elst` means no edit. A supported list has one optional leading empty-edit entry with `media_time=-1`, positive duration, rate 1, followed by one validated rate-1 media edit wholly within mdhd duration. A present zero-entry `elst` is unsupported, not an empty-edit entry. Extra empty edits, unsupported rates, or out-of-range edits are unknown and never decoded.
 
 ## Inspection constraints
 
@@ -61,13 +63,14 @@ If `elst` is absent, validated media duration is exact. Supported edit lists are
 - Classification budget is separate from bounded duration parsing. M4A parsing may seek to a tail `moov` under byte, box, depth, seek, and time limits.
 - Incremental SHA-256 uses lockfile-pinned `@noble/hashes` in 4 MB worker chunks; Web Crypto is the test oracle.
 - Near-edge fallback decode is allowed only when a prior estimate provides `[lo, hi]`, channel count and actual decode-context rate are known, and projected PCM `ceil((hiMs / 1000) * decodeContext.sampleRate * channels * 4)` is <=128 MB.
-- Decoded duration is still an estimate. Its outward-rounded error interval includes the supported codec's maximum decoder delay/padding plus one sample at the decode-context rate. If that bound is unknown, decoding cannot decide the rule. Accept decoded evidence only when its entire interval is contained within the prior `[lo, hi]`; otherwise return unknown. In the MVP it may only raise the outcome to warn or fail when its interval wholly clears the corresponding edge; it never produces pass. Independent complete-decode proof sufficient for pass is deferred.
+- Decode supplies only lower-bound evidence. From prior `[lo, hi]`, conservatively compute `decodedLo` after subtracting codec maximum delay/padding and one context-rate sample, rounded down. Combine as exactly `[max(lo, decodedLo), hi]`; never shrink `hi`. If `decodedLo > hi`, return unknown.
+- Re-evaluate that combined interval. Decode may prove fail when the lower bound exceeds `L`, or warn only when unchanged `hi <= L` and the lower bound exceeds `limitMs`. It never produces pass. If `hi > L`, the result stays fail-possible/unknown unless the lower bound also exceeds L. Independent complete-decode proof is deferred.
 - The 15-second budget applies to decode only, not classification, parsing, or hashing.
 - Only one decode may be in flight. If abandoned because `decodeAudioData` cannot stop, no retry/new decode starts until it settles and its late output is released.
 
 ## Fixture acceptance list
 
-The implementation fixture matrix must include: valid MP3 CBR/VBR full walks; truncated/corrupt MP3 and ID3 variants; valid PCM WAV plus blockAlign/byteRate/channel/rate/data-alignment mismatches, zero/sentinel/out-of-file sizes, RF64, and compressed WAV; valid FLAC plus zero sample rate, zero total samples, and STREAMINFO-versus-last-frame mismatch; single-track non-fragmented M4A with matching mdhd/stts, mdhd/stts mismatch, empty and supported rate-1 edit lists, zero/all-ones duration, zero timescale, multiple enabled tracks, fragmentation, tail moov, and unsupported edit lists; decoded estimates inside/outside prior bounds, truncated/abandoned decode, and every duration edge.
+The implementation fixture matrix must include: valid MP3 CBR/VBR full walks; truncated/corrupt MP3 and ID3 variants; valid PCM WAV plus blockAlign/byteRate/channel/rate/data-alignment mismatches, zero/sentinel/out-of-file sizes, RF64, and compressed WAV; valid FLAC plus zero sample rate, zero total samples, and STREAMINFO-versus-last-frame mismatch; single-track non-fragmented M4A with matching mdhd/stts/stsz and valid chunk mapping; stts/stsz mismatch; truncated/out-of-file/overflowing stsc+stco/co64 ranges; mdhd/stts mismatch; absent elst; valid leading media_time=-1 empty-edit entry; zero-entry elst; out-of-range edit spans; sentinel timing, ambiguity, fragmentation, tail moov, and unsupported edits; decoded lower bounds inside/conflicting with prior bounds, truncated/abandoned decode, every edge, and a truncated decode in warn territory while prior `hi > L`, which must stay fail-possible/unknown.
 
 Every accepted exact fixture has an independent expected duration. Every invalid/placeholder fixture expects unknown, never pass.
 
