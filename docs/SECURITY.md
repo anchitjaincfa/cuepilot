@@ -2,51 +2,38 @@
 
 ## Enforceable promise
 
-CuePilot processes supported music locally, does not persist audio bytes, and exposes no product-data API. Production-mode tests enforce this.
+CuePilot processes music locally, does not persist audio bytes, and exposes no product-data API. Production-mode tests enforce this.
 
-## File controls
+## File and resource controls
 
-Allow only MP3/WAV/M4A/FLAC detected by worker magic inspection. Reject above 60 MB. Classification reads at most 64 KB; MP3 logic safely validates/skips declared ID3v2 size. Duration parsing may use separately bounded seeks/box walks, including tail-`moov` M4A. Fallback decode requires known projection inputs, <=128 MB projected PCM, and 15 seconds. Incremental SHA-256 uses a lockfile-pinned `@noble/hashes` implementation in 4 MB chunks, with Web Crypto test oracle. No raw audio-bearing object enters storage.
+Allow only MP3/WAV/M4A/FLAC; reject over 60 MB. Classification's 64 KB cap counts bytes actually read, while validated seeks cost zero until read. MP3 handling validates ID3v2 synchsafe size/footer, repeated leading tags, appended/trailing tags, and three consecutive frames. Duration may use separately bounded seeks/box walks.
+
+A full MP3 frame walk shares streaming chunks with pinned `@noble/hashes` SHA-256 and yields exact duration; unsafe bitrate sampling is forbidden. Any fallback estimate stays uncertain. Web Crypto is the hash-test oracle.
+
+Decode projection uses upper duration bound, actual decode-context rate, channels, and four bytes/sample; cap 128 MB. Only one decode runs. An abandoned browser decode retains the slot until settled. The decode-only timer is 15 seconds.
 
 ## Request and storage allowlists
 
-Playwright privacy tests attach at browser-context level before page creation. The request allowlist contains only:
+Browser-context tests allow only same-origin navigation, immutable `/_next/static/**`, enumerated known-route `_rsc`/RSC GET/HEAD prefetches, and the inspector worker. No generic same-origin escape hatch, product API, analytics, Toolbar, third-party font, unexpected WebSocket, or unrecognized prefetch.
 
-- same-origin document/navigation
-- immutable same-origin `/_next/static/**` assets
-- the same-origin inspector worker script
-- same-origin App Router RSC requests/prefetches, including `_rsc` query variants, limited to known application routes and GET/HEAD
+Tests instrument fetch/XHR/beacon/WebSocket/forms/service workers/console. Storage tests enumerate cookies, web storage, Cache Storage, service workers, and IndexedDB schema/fields. Raw bytes and audio-bearing objects fail.
 
-No generic same-origin escape hatch exists. Product-data/API paths, analytics, Vercel Toolbar, third-party fonts, beacons, unexpected WebSockets, and unrecognized prefetches fail.
+## CSP
 
-Tests also instrument page fetch/XHR/sendBeacon/WebSocket/forms/service workers/console. Canary bytes, names, fingerprints, and studio metadata must not appear in outbound URLs, headers, or bodies.
+Per-request nonce policy keeps `script-src` strict without unsafe-inline/eval, uses nonce-based `style-src-elem`, and permits `style-src-attr 'unsafe-inline'` solely for React style props. User content never becomes style values. It also constrains default/img/font/connect/worker and sets object none, base none, frame-ancestors none, and form-action self. Browser tests require zero CSP violations. Nosniff, strict referrer policy, restrictive Permissions Policy, HSTS, and disabled Vercel Toolbar/analytics are required.
 
-Storage tests enumerate cookies, local/session storage, Cache Storage, service workers, and every IndexedDB database/store/field. Only versioned CuePilot metadata/domain fields are allowed. Raw bytes, File/Blob/ArrayBuffer, samples, and object URLs fail. SHA-256/byte length are permitted only in `MusicVersion`.
+## Integrity
 
-## CSP and headers
+- Exact duration rounds up; estimate lower/upper bounds round outward; container/decoded exact error is zero.
+- M4A uses enabled audio-track `mdhd` and only the documented edit-list subset.
+- Fingerprints are versioned SHA-256 digests of RFC 8785 canonical JSON. Runs/resolutions retain digest plus MusicVersion ID, not the raw tuple.
+- Human attestation yields fingerprint-bound resolved warn, never pass.
+- Missing/stale/mismatch is incomplete before severity. Fresh fail is blocked; fresh unknown/zero applicable incomplete; unresolved warn needs attention; remaining evidence-complete entry ready.
+- Parent state uses `blocked > incomplete > needs_attention > ready` and exposes all counts.
+- Invented fixtures are labeled. Stale evidence cannot export; fresh non-ready is `DRAFT — NOT READY`.
 
-Per-request middleware creates a cryptographically random nonce. Policy includes:
+## Release gates
 
-- `default-src 'self'`
-- strict nonce-based `script-src` with no `unsafe-inline` or `unsafe-eval`
-- nonce-based `style-src-elem`
-- `style-src-attr 'unsafe-inline'` because the React UI uses style props
-- constrained `img-src`, `font-src`, and `connect-src`
-- `worker-src 'self' blob:` only if the production worker bundle requires blob
-- `object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
+No merge with failed checks, high-severity audit, privacy/storage/CSP violation, blocking Claude finding, or missing exact-SHA review. If rules cannot enforce it, exact-SHA comment plus manual checklist is procedural. Approval is never followed by a review-artifact commit.
 
-Allowing inline style attributes is a documented, narrow presentation-only tradeoff; scripts remain strict and user content never enters style values. A later CSS-class migration can remove it. Browser tests collect CSP violation events/console reports and require zero violations through all core flows.
-
-Also set nosniff, strict-origin referrer policy, restrictive Permissions Policy, and production HSTS. Vercel Toolbar/analytics remain off.
-
-## Integrity semantics
-
-Unavailable duration is unknown. Human attestation on a declared `humanReviewable` unknown yields a visible, fingerprint-bound **resolved warn — staff-confirmed human review**, never pass. Stale/mismatched evidence is incomplete before old severity is considered. Time rules supply the earliest `validUntil` boundary.
-
-Invented fixtures are labeled and cannot be mistaken for official rules. Stale evidence cannot export; fresh non-ready output is `DRAFT — NOT READY`.
-
-## Release gates and limitations
-
-No merge with failed checks, high-severity audit, privacy/storage/CSP violation, blocking Claude finding, or missing exact-SHA Claude approval. When GitHub account rules cannot enforce the status, the exact-SHA PR comment and manual checklist are a procedural gate. Approval is never committed after review.
-
-This MVP does not prove official competition-rule accuracy. Real launch requires verified primary sources, monitored changes, tenant authorization, secure auth/storage, retention/deletion, abuse controls, incident response, and privacy/legal/licensing review.
+Production additionally requires verified competition sources, monitored changes, tenant/auth/storage controls, retention/deletion, incident response, and privacy/legal/licensing review.
