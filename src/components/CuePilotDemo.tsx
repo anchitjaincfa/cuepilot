@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, FormEvent, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, FormEvent, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import styles from "./CuePilotDemo.module.css";
 import {
   aggregateStatus,
@@ -31,6 +31,8 @@ type DraftRoutine = {
   sizeMb: number;
   durationSeconds: number | null;
 };
+
+const subscribeToHydration = () => () => {};
 
 const statusGlyph: Record<RuleStatus, string> = {
   pass: "✓",
@@ -81,8 +83,8 @@ export default function CuePilotDemo() {
 }
 
 function CuePilotApp() {
-  const [workspace, setWorkspace] = useState<Workspace>(demoWorkspace);
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [workspace, setWorkspace] = useState<Workspace>(() => loadWorkspace());
   const [view, setView] = useState<View>("overview");
   const [selectedRoutineId, setSelectedRoutineId] = useState<string | null>(null);
   const [selectedRoutineCompetitionId, setSelectedRoutineCompetitionId] = useState<string | null>(null);
@@ -96,11 +98,6 @@ function CuePilotApp() {
     focusKey: string | null;
   }>>([]);
   const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    setWorkspace(loadWorkspace());
-    setHydrated(true);
-  }, []);
 
   useEffect(() => {
     if (hydrated) saveWorkspace(workspace);
@@ -493,12 +490,12 @@ function RoutineDetail({
 }) {
   const validCompetitionIds = routine.competitionIds.filter((id) => workspace.competitions.some((item) => item.id === id));
   const initialId = initialCompetitionId && validCompetitionIds.includes(initialCompetitionId) ? initialCompetitionId : validCompetitionIds[0] ?? "";
-  const [activeCompetitionId, setActiveCompetitionId] = useState(initialId);
+  const [requestedCompetitionId, setRequestedCompetitionId] = useState(initialId);
+  const activeCompetitionId = validCompetitionIds.includes(requestedCompetitionId)
+    ? requestedCompetitionId
+    : validCompetitionIds[0] ?? "";
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [routine.id]);
-  useEffect(() => {
-    if (!validCompetitionIds.includes(activeCompetitionId)) setActiveCompetitionId(validCompetitionIds[0] ?? "");
-  }, [activeCompetitionId, validCompetitionIds.join("|")]);
   const competition = workspace.competitions.find((item) => item.id === activeCompetitionId);
   if (!competition) return <div className={styles.empty}><strong>No valid competition assigned</strong><p>Assign this routine to an active competition to run preflight.</p></div>;
   const report = runPreflight(routine, competition, workspace.resolutions, workspace.studioName);
@@ -536,7 +533,7 @@ function RoutineDetail({
           <div className={styles.tabs} aria-label="Competition reports">
             {validCompetitionIds.map((id) => {
               const item = workspace.competitions.find((candidate) => candidate.id === id)!;
-              return <button key={id} aria-pressed={id === activeCompetitionId} className={id === activeCompetitionId ? styles.tabActive : ""} onClick={() => setActiveCompetitionId(id)}>{item.name}</button>;
+              return <button key={id} aria-pressed={id === activeCompetitionId} className={id === activeCompetitionId ? styles.tabActive : ""} onClick={() => setRequestedCompetitionId(id)}>{item.name}</button>;
             })}
           </div>
           <div className={styles.checkList}>
